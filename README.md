@@ -179,7 +179,7 @@ FastGen is designed to be **agnostic to the network and data** and you can add y
 |------|----------|
 | **Image** | EDM, EDM2, DiT, SiT, SD 1.5, SDXL, FLUX.1, FLUX.2, Qwen-Image |
 | **Video** | Wan2.1, Wan2.2, Wan Vace, LingBot-world, CogVideoX, Cosmos Predict2, Cosmos 3 |
-| **Video+Audio** | LTX-2, LTX-2.3, LTX-2.5, MiniMax H3 |
+| **Video+Audio** | LTX-2, LTX-2.3, LTX-2.5, MiniMax H3, Kandinsky 6 |
 
 See [fastgen/networks/README.md](fastgen/networks/README.md) for details.
 Not all combinations of methods and networks are currently supported. We provide typical use-cases in our predefined configs in [fastgen/configs/experiments](fastgen/configs/experiments).
@@ -192,6 +192,7 @@ FastGen is used across NVIDIA and the community to build fast generative models.
 
 - **[FastGen-AYF](https://huggingface.co/nvidia/FastGen-AYF)** (distilled to 4-8 steps using AYF from FastGen)
 - **[Qwen-Image-Flash](https://huggingface.co/nvidia/Qwen-Image-Flash)** (distilled to 4 steps using DMD2 from FastGen, [NVIDIA ModelOpt](https://github.com/NVIDIA/Model-Optimizer), and [NVIDIA AutoModel](https://github.com/NVIDIA-NeMo/Automodel))
+- **[Kandinsky-6.0-FastGen-PDD](https://huggingface.co/kandinskylab/Kandinsky-6.0-FastGen-PDD)** (Kandinsky 6.0 Pro distilled to 8 steps using PDD from FastGen)
 - **[Baseten FLUX.2](https://www.baseten.co/blog/faster-image-generation-timestep-distillation-flux2/)** (distilled to 8 steps using DMD2)
 - **[Reka Real-Time Video Generation](https://reka.ai/labs/research/real-time-video-generation)** (distilled to a real-time video generator using FastGen)
 - **[CorrDiff](https://developer.nvidia.com/blog/accelerating-diffusion-models-with-an-open-plug-and-play-offering/)** (distilled to 1 step using ECT)

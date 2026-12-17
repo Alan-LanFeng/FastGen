@@ -463,7 +463,9 @@ class PTDModel(FastGenModel):
         curve_terms = self.net.curve_terms
         weights = torch.stack([s[0].detach() for s in slopes])  # [reads, K]: the read times are batch-uniform
         precision = self.precision
-        gram = (weights.T @ weights).to(precision)
+        # Autocast would lower this product of reduced-precision read times.
+        with torch.autocast(device_type=weights.device.type, enabled=False):
+            gram = (weights.T @ weights).to(precision)
         for key, projection in self._output_projections().items():
             coeffs = coefficients if key is None else coefficients[key]
             features, output = projection.captured

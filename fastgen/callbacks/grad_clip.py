@@ -114,12 +114,11 @@ class GradClipCallback(Callback):
         modules = [getattr(model, key) for key in model_keys]
 
         # set nan to num for each parameter
-        non_finite_grads_count, grad_dtypes = 0, []
+        non_finite_grads_count, grad_dtype = 0, None
         for module in modules:
             module_count, module_dtype = self.nan_to_num(module)
             non_finite_grads_count += module_count
-            grad_dtypes.append(module_dtype)
-        grad_dtype = next((dtype for dtype in grad_dtypes if dtype is not None), None)
+            grad_dtype = module_dtype if grad_dtype is None else grad_dtype
         logger.debug(f"Gradient dtype of {label}: {grad_dtype}")
         if non_finite_grads_count > 0:
             logger.info(
@@ -128,21 +127,20 @@ class GradClipCallback(Callback):
         log_dict = {f"optimizer/non_finite_grads_count (model_key {label})": non_finite_grads_count}
 
         if self.grad_norm is not None:
-            # Cast all gradients to precision_grad_clip for numerical stability during clipping; every model
-            # decides by its own gradient dtype
-            cast_grads = [
-                self.precision_grad_clip is not None and dtype is not None and dtype != self.precision_grad_clip
-                for dtype in grad_dtypes
-            ]
+            # Cast all gradients to precision_grad_clip for numerical stability during clipping. The models,
+            # and the parameters of one model, can hold gradients of several dtypes: the cast skips those
+            # that already have the clipping precision.
+            cast_grads = self.precision_grad_clip is not None
 
             # log value at first iteration
-            if iteration == 1 and any(cast_grads):
-                cast_dtypes = ", ".join(sorted({str(dtype) for dtype, cast in zip(grad_dtypes, cast_grads) if cast}))
-                logger.info(f"Casting gradients from {cast_dtypes} to {self.precision_grad_clip} before clipping.")
+            if iteration == 1 and cast_grads and grad_dtype not in (None, self.precision_grad_clip):
+                logger.info(f"Casting gradients from {grad_dtype} to {self.precision_grad_clip} before clipping.")
 
             with ExitStack() as stack:
-                for module, enabled in zip(modules, cast_grads):
-                    stack.enter_context(cast_gradients_dtype(module, dtype=self.precision_grad_clip, enabled=enabled))
+                for module in modules:
+                    stack.enter_context(
+                        cast_gradients_dtype(module, dtype=self.precision_grad_clip, enabled=cast_grads)
+                    )
                 # Stock clip works for FSDP CPU-offload too because the default PG
                 # is mixed-backend (cuda:nccl,cpu:gloo) — DTensor's CPU all_reduce
                 # routes through gloo automatically.

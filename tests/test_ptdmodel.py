@@ -180,14 +180,16 @@ def _model(net, sample_type="ode", **loss_overrides):
     return model
 
 
-def _record_reads(model):
-    """Record the ``(time, flow)`` of every teacher read of ``model``."""
+def _record_reads(model, states=None):
+    """Record the ``(time, flow)`` of every teacher read of ``model``, and its input state in ``states``."""
     reads = []
     teacher_flow = model._teacher_flow
 
     def recording(x_t, t, condition, neg_condition):
         flow = teacher_flow(x_t, t, condition, neg_condition)
         reads.append((t, flow))
+        if states is not None:
+            states.append(x_t)
         return flow
 
     model._teacher_flow = recording
@@ -605,7 +607,8 @@ def test_march_nodes_are_uniform_under_the_shift_and_end_on_the_hop(shift):
 def test_last_hop_regresses_the_teacher_march(kind):
     net = _toy(kind)
     model = _model(net, march_steps=3, march_shift=None, inner_steps=2, modality_lossnorm=False)
-    reads = _record_reads(model)
+    read_states = []
+    reads = _record_reads(model, read_states)
     state, hop = _state(kind), net.ptd_hops - 1
     grid = net.noise_scheduler.student_grid(net.ptd_hops)
 
@@ -617,7 +620,11 @@ def test_last_hop_regresses_the_teacher_march(kind):
     scheduler = net.noise_scheduler
     end = state
     nodes = model._march_nodes(grid[hop], grid[hop + 1])
-    for (t, flow), t_next in zip(reads, nodes[1:]):
+    for (t, flow), read_state, t_next in zip(reads, read_states, nodes[1:]):
+        # Every read is taken at the state that the march has reached.
+        per_modality(
+            lambda actual, reached: torch.testing.assert_close(actual, reached, check_dtype=False), read_state, end
+        )
         end = scheduler.step(end, flow, t, t_next, pred_type="flow", sample_type="ode")
     target = per_modality(lambda x_end, x: (x_end - x) / float(grid[hop + 1] - grid[hop]), end, state)
     velocity = per_modality(lambda p: p[:, net.curve_terms], net(state, grid[hop].expand(2), hop=hop, curve=True))

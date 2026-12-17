@@ -1074,11 +1074,16 @@ def test_grad_clip_clips_one_norm_over_several_models():
     assert all(torch.equal(p.grad, g) for p, g in zip(parameters, clipped))
 
 
-def test_grad_clip_casts_every_model_with_another_gradient_dtype(monkeypatch):
+@pytest.mark.parametrize("mixed_model", [False, True])
+def test_grad_clip_casts_every_gradient_with_another_dtype(monkeypatch, mixed_model):
     from fastgen.callbacks.grad_clip import GradClipCallback
 
-    # The first model already has the clipping precision; the second one does not.
-    net, head = torch.nn.Linear(2, 2), torch.nn.Linear(2, 1).double()
+    if mixed_model:
+        # One model whose last gradient already has the clipping precision and whose first one does not.
+        net, head = torch.nn.Sequential(torch.nn.Linear(2, 2).double(), torch.nn.Linear(2, 2)), torch.nn.Linear(2, 1)
+    else:
+        # The first model already has the clipping precision; the second one does not.
+        net, head = torch.nn.Linear(2, 2), torch.nn.Linear(2, 1).double()
     model = SimpleNamespace(
         net=net,
         head=head,

@@ -1006,6 +1006,33 @@ def _train(model, iterations, start=0, carried=None):
     return carried
 
 
+def test_inner_loop_skips_a_non_finite_gradient():
+    model = _built_model(inner_steps=2)
+    teacher_flow, calls = model._teacher_flow, []
+
+    def flow(x_t, t, condition, neg_condition):
+        out = teacher_flow(x_t, t, condition, neg_condition)
+        calls.append(None)
+        if len(calls) == 1:
+            # One non-finite element in the first read of the first hop.
+            out = out.contiguous().clone()
+            out.view(-1)[0] = float("nan")
+        return out
+
+    model._teacher_flow = flow
+    carried = _train(model, 1)
+    heads = model.curve_head.heads[PTDCurveHead.UNIMODAL]
+    # The clipping callback zeroes the non-finite gradients of the optimizer step, and the inner steps of the
+    # hop are skipped: an optimizer step on their gradient would leave its heads non-finite for good.
+    assert all(torch.isfinite(p).all() for p in [*model.net.parameters(), *model.curve_head.parameters()])
+    assert not model.curve_head_inner_optimizer.state
+
+    # The hop trains again on its next visit, three iterations later.
+    _train(model, 3, start=1, carried=carried)
+    assert int(model.curve_head_inner_optimizer.state[heads[0].weight]["step"]) == 2
+    assert heads[0].weight.any() and all(torch.isfinite(p).all() for p in model.curve_head.parameters())
+
+
 def test_sharded_checkpoints_find_the_root_of_the_inner_optimizer():
     from fastgen.utils.checkpointer import _optimizer_root
 

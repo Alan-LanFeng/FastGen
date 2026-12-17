@@ -574,9 +574,16 @@ class PTDModel(FastGenModel):
                 _all_reduce(gradient)
                 return float(terms[0] - terms[1]) + energy, gradient / max(count, 1.0)
 
+            name = f"iteration {iteration} hop {hop}{'' if key is None else ' ' + key}"
             initial = weight = full_weight()
             residual_before, gradient = evaluate(weight)
+            residual_after = residual_before
             for _ in range(self.config.loss_config.inner_steps):
+                if not torch.isfinite(gradient).all():
+                    # E.g. from a non-finite teacher read: a step would leave the head non-finite for good. The
+                    # gradient is reduced over the ranks, so every rank skips alike.
+                    logger.warning(f"[PTD] {name}: non-finite inner-loop gradient; skipping this head's inner steps.")
+                    break
                 if linear.bias is None:
                     _set_gradient(linear.weight, gradient)
                 else:
@@ -587,7 +594,7 @@ class PTDModel(FastGenModel):
                 residual_after, gradient = evaluate(weight)
             optimizer.zero_grad(set_to_none=True)
             logger.info(
-                f"[PTD] iteration {iteration} hop {hop}{'' if key is None else ' ' + key}: curvature-head inner loop, "
+                f"[PTD] {name}: curvature-head inner loop, "
                 f"deviation R2 {1.0 - residual_before / max(energy, 1e-30):+.4f} -> "
                 f"{1.0 - residual_after / max(energy, 1e-30):+.4f}, "
                 f"update rms {float((weight - initial).pow(2).mean().sqrt()):.3e} ({time.time() - start:.1f}s)"

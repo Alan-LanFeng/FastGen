@@ -1074,6 +1074,39 @@ def test_grad_clip_clips_one_norm_over_several_models():
     assert all(torch.equal(p.grad, g) for p, g in zip(parameters, clipped))
 
 
+def test_grad_clip_casts_every_model_with_another_gradient_dtype(monkeypatch):
+    from fastgen.callbacks.grad_clip import GradClipCallback
+
+    # The first model already has the clipping precision; the second one does not.
+    net, head = torch.nn.Linear(2, 2), torch.nn.Linear(2, 1).double()
+    model = SimpleNamespace(
+        net=net,
+        head=head,
+        optimizer_dict={"net": object(), "head": object()},
+        should_use_grad_scaler=lambda optimizer: False,
+    )
+    parameters = [*net.parameters(), *head.parameters()]
+    (3 * sum(p.sum() for p in net.parameters()) + 4 * sum(p.sum() for p in head.parameters())).backward()
+    unclipped = [p.grad.clone() for p in parameters]
+    total_norm = torch.cat([g.flatten().double() for g in unclipped]).norm()
+
+    clip_grad_norm, clipped_dtypes = torch.nn.utils.clip_grad_norm_, []
+
+    def record(parameters, max_norm):
+        parameters = list(parameters)
+        clipped_dtypes.extend(p.grad.dtype for p in parameters)
+        return clip_grad_norm(parameters, max_norm)
+
+    monkeypatch.setattr(torch.nn.utils, "clip_grad_norm_", record)
+    callback = GradClipCallback(grad_norm=0.5, model_key=["net", "head"], precision_grad_clip=torch.float32)
+    callback.on_optimizer_step_begin(model)
+    assert clipped_dtypes == [torch.float32] * len(parameters)
+    # Afterwards every gradient has the dtype of its parameter again, clipped by the one factor.
+    for parameter, gradient in zip(parameters, unclipped):
+        assert parameter.grad.dtype == parameter.dtype
+        torch.testing.assert_close(parameter.grad, (gradient * 0.5 / total_norm).to(gradient.dtype), rtol=1e-5, atol=0)
+
+
 def _grad_clip_test_model(scaler_enabled=False):
     model = FastGenModel.__new__(FastGenModel)
     torch.nn.Module.__init__(model)
